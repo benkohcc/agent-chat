@@ -16,6 +16,44 @@ React (Vite, :5173)  ──SSE──►  FastAPI (:8000)  ──►  Claude Agen
 
 ---
 
+## Walkthrough
+
+A single end-to-end example: upload a large text file (here, the ~4.6 MB
+American Standard Version Bible as `asv.txt`), ask the agent about it, and have
+it turn the contents into an interactive visual artifact.
+
+### 1. Attach a file and analyze it
+
+![Analyzing an uploaded file](docs/FileAnalysis.png)
+
+The file is attached as a card on the user turn (top-right), not pinned in the
+composer. The agent streams its **extended thinking** into collapsible "Thought
+process" disclosures, then reads the file through the sandboxed `Read` tool —
+and because it's large, decides on its own to *sample* the start and end rather
+than load the whole thing. Tool calls surface as live pills as they run.
+
+### 2. Rich, streaming markdown answers
+
+![Markdown answer with a rendered table](docs/TimelineGeneration.png)
+
+The response renders as full GFM markdown — headings, bold, and **tables**
+(via `remark-gfm`) — streamed token-by-token. Here the agent has identified the
+file as the ASV Bible and laid out its tab-separated `Book Chapter:Verse` format
+in a rendered table.
+
+### 3. Generate an interactive artifact
+
+![Artifact card opening in the side-panel viewer](docs/TimelineRendered.png)
+
+When asked to visualize the data, the agent calls the in-process
+`create_artifact` MCP tool to produce a self-contained interactive HTML timeline
+— "Creation to the Early Church." It lands as a **clickable card** in the chat
+and opens in the **side-panel viewer**, which renders the live HTML in a
+sandboxed iframe (with Source / Copy / Download). The artifact is saved under
+`sessions/{id}/artifacts/`, scoped to the session.
+
+---
+
 ## What it does
 
 ### Chat & streaming
