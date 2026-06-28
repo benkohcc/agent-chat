@@ -1,0 +1,18 @@
+# secrets — never commit the real key
+.env
+backend/.env
+
+# python
+backend/.venv/
+__pycache__/
+*.pyc
+
+# per-session storage (user data, may contain uploads)
+backend/sessions/
+
+# node / vite
+frontend/node_modules/
+frontend/dist/
+
+# os
+.DS_Store
