@@ -16,6 +16,69 @@ React (Vite, :5173)  ──SSE──►  FastAPI (:8000)  ──►  Claude Agen
 
 ---
 
+## Feature summary & approach
+
+### What it can do, at a glance
+
+| Area | Feature |
+|---|---|
+| **Conversation** | Streaming chat, live extended thinking, GFM markdown (incl. tables), persisted multi-session history with a sidebar |
+| **Artifacts** | Agent-authored documents/code/HTML/CSV/JSON/SVG saved as files, shown as clickable cards, opened in a kind-aware side-panel viewer, with live generation progress |
+| **Files** | Per-turn uploads attached to the message that uses them, read through the agent's own tools |
+| **Tools** | WebSearch, Read, Write, and a custom in-process `create_artifact` MCP tool |
+| **Safety** | Hard filesystem sandbox per session; no Bash; no `bypassPermissions` |
+| **UX** | Claude-style composer, attachment chips, streaming caret, thinking dots, motion-reduced fallbacks, per-block error isolation |
+
+### The approach
+
+The prototype is built around **one organizing idea: a single typed event
+stream with a block router.** Everything the agent produces — text, reasoning,
+tool calls, progress, artifacts, errors — is normalized in the backend into flat
+`{block_type, …}` events streamed over SSE, and the frontend maps each
+`block_type` to exactly one component. Adding a new kind of output is a
+one-line `case`, never a cross-cutting change. This is the contract the whole
+app hangs off.
+
+A few principles shaped the rest:
+
+- **Lean on the SDK, don't reimplement it.** Multi-turn memory uses the SDK's
+  `resume` (the CLI session holds the real context) rather than us re-sending
+  history. File reading goes through the agent's `Read` tool — so PDFs, images,
+  and huge files are handled by the SDK's type-aware readers, and the model
+  decides how much to pull (e.g. sampling a 4.6 MB file instead of loading it
+  whole). We add product behavior, not a parallel agent runtime.
+
+- **Stream everything, including the quiet parts.** Token-level deltas
+  (`include_partial_messages`) drive the typing effect for both answers *and*
+  thinking. The formerly-silent artifact-generation phase is surfaced too, by
+  reading the tool's `input_json_delta` stream and emitting live progress — so
+  the UI never looks stuck.
+
+- **Artifacts as a first-class output, via a custom tool.** Rather than parsing
+  long content out of chat text, the agent calls an in-process `create_artifact`
+  MCP tool. The file is saved server-side and referenced by a card — keeping the
+  conversation readable and the output durable, copyable, and downloadable.
+
+- **Security by construction, not by prompt.** File access is confined to the
+  session directory by a `PreToolUse` hook that inspects every tool call and
+  denies path escapes — enforcement that holds even if the model is adversarial,
+  because it sits below the model. Bash is simply not in the toolset.
+
+- **Separate "what the model knows" from "what the UI shows."** The SDK session
+  is the source of truth for context; a per-session `meta.json` mirrors turns
+  purely so the visible transcript can rehydrate on reload. Conflating the two
+  was the original cause of the "switching sessions looks broken" bug.
+
+- **Treat the chat surface as a product, not a debug log.** Internal plumbing
+  (the `create_artifact` tool call, the SDK's `ToolSearch`) is hidden; one
+  malformed block can't blank the transcript (per-block `ErrorBoundary`); and
+  the composer/attachment/animation details aim at the real Claude UX.
+
+The detailed feature breakdown, architecture, and implementation notes follow
+below.
+
+---
+
 ## Walkthrough
 
 A single end-to-end example: upload a large text file (here, the ~4.6 MB
